@@ -839,11 +839,21 @@ export const chat = action({
 
       const outputToolUses = toolUses.filter((t) => OUTPUT_TOOL_NAMES.has(t.name));
       if (outputToolUses.length > 0) {
+        const tool = outputToolUses[0];
+        const input = { ...tool.input };
+        if (tool.name === "generate_draft") {
+          const resolved: Id<"threads"> | null = await ctx.runQuery(internal.ai.chatData._resolveDraftThread, {
+            userId,
+            candidate: args.scope !== "compose" && typeof input.thread_id === "string" ? input.thread_id : undefined,
+            contextThreadId: args.scope !== "compose" ? args.threadId : undefined,
+          });
+          input.thread_id = resolved ?? undefined;
+        }
         const result = processOutputTool(
-          outputToolUses[0].name,
-          outputToolUses[0].input,
+          tool.name,
+          input,
           ctxResult.primaryRecipient,
-          args.threadId ?? null,
+          null,
         );
         reply = result.reply;
         draft = result.draft;

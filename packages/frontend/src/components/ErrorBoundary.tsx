@@ -1,5 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { track } from '../lib/telemetry';
+import { isModuleLoadError, recoverStaleBuild, reloadCurrentBuild } from '../lib/buildRecovery';
+export { isModuleLoadError } from '../lib/buildRecovery';
 
 interface Props {
   children: ReactNode;
@@ -27,6 +29,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: { componentStack?: string }) {
+    void recoverStaleBuild(error);
     console.error('Orbi UI crashed', { error, componentStack: info.componentStack });
     try {
       track('crash', {
@@ -49,25 +52,26 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback;
+      const moduleError = isModuleLoadError(this.state.error);
       return (
         <div className="flex h-full items-center justify-center p-8">
           <div className="text-center">
-            <p className="text-sm font-medium text-text-primary">Something went wrong</p>
+            <p className="text-sm font-medium text-text-primary">{moduleError ? 'Orbi needs to reload' : 'Something went wrong'}</p>
             <p className="mt-1 text-xs text-text-tertiary">
-              {this.state.error?.message || 'An unexpected error occurred'}
+              {moduleError ? 'Part of Orbi could not load. Reload to get the current version.' : this.state.error?.message || 'An unexpected error occurred'}
             </p>
             <div className="mt-3 flex items-center justify-center gap-2">
-              <button
+              {!moduleError && <button
                 onClick={() => this.setState({ hasError: false, error: null })}
                 className="rounded-lg bg-primary px-3 py-1.5 text-xs text-white transition-colors hover:bg-primary/90"
               >
                 Try again
-              </button>
+              </button>}
               <button
-                onClick={() => window.location.reload()}
+                onClick={reloadCurrentBuild}
                 className="rounded-lg border border-border px-3 py-1.5 text-xs text-text-secondary transition-colors hover:bg-surface"
               >
-                Reload
+                {moduleError ? 'Reload Orbi' : 'Reload'}
               </button>
             </div>
           </div>

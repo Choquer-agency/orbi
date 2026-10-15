@@ -227,16 +227,22 @@ export function useAiChat() {
         }
 
         if (hasError) {
-          // Surface the daily-budget cap as a friendly inline message; do not
-          // fall back to non-streaming because the server already accounted
-          // for the user.
-          if (errorCode === 'daily_budget_exceeded' && streamingMsgId) {
-            const { finalizeStreamingMessage } = useAiChatStore.getState();
-            finalizeStreamingMessage(streamingMsgId, {
-              replaceContent:
-                errorMessage ||
-                "You've hit today's AI chat budget. Try again tomorrow.",
+          // Billing and budget failures need an account action, not a retry of
+          // the same provider request. Preserve any text already received.
+          if ((errorCode === 'daily_budget_exceeded' || errorCode === 'billing') && streamingMsgId) {
+            const state = useAiChatStore.getState();
+            // Flush animation-buffered text before reading the partial reply.
+            state.finalizeStreamingMessage(streamingMsgId);
+            const partial = useAiChatStore.getState().messages.find(m => m.id === streamingMsgId)?.content.trim();
+            const explanation = errorMessage || (errorCode === 'billing'
+              ? "Orbi's AI provider needs more API credits. Ask your workspace owner to top up, then try again."
+              : "You've hit today's AI chat budget. Try again tomorrow.");
+            state.finalizeStreamingMessage(streamingMsgId, {
+              replaceContent: partial ? `${partial}\n\n${explanation}` : explanation,
+              draft, threadReferences, searchResults, priorityInbox, tasks, contactResults,
             });
+            const failedMsg = useAiChatStore.getState().messages.find(m => m.id === streamingMsgId);
+            if (failedMsg && conversationId) persistAssistantMessage(convex, conversationId, failedMsg);
             return;
           }
           throw new Error(errorMessage || 'Stream reported error');
@@ -297,11 +303,12 @@ export function useAiChat() {
         if (streamingMsgId) {
           // Preserve any partial content already streamed; append a notice
           // rather than replacing it so the user doesn't lose work.
-          const { finalizeStreamingMessage, messages } = useAiChatStore.getState();
-          const current = messages.find((m) => m.id === streamingMsgId);
+          const { finalizeStreamingMessage } = useAiChatStore.getState();
+          finalizeStreamingMessage(streamingMsgId);
+          const current = useAiChatStore.getState().messages.find((m) => m.id === streamingMsgId);
           const partial = (current?.content || '').trim();
           const notice =
-            '\n\n_(Streaming was interrupted. Retry if you still need this answered.)_';
+            '\n\nOrbi couldn’t finish this response. Please try again.';
           finalizeStreamingMessage(streamingMsgId, {
             replaceContent: partial ? `${partial}${notice}` : notice.trim(),
           });

@@ -331,15 +331,12 @@ const streamChat = httpAction(async (ctx, req) => {
                 unknown
               >;
               if (tool.name === "generate_draft") {
-                // Models sometimes return placeholders like "current" instead
-                // of a real thread id; only trust values that look like a
-                // Convex Id, otherwise fall back to the request's thread.
                 const rawThreadId = input.thread_id;
-                const aiThreadId =
-                  typeof rawThreadId === "string" &&
-                  /^[a-z0-9]{20,}$/i.test(rawThreadId)
-                    ? rawThreadId
-                    : null;
+                const draftThreadId: Id<"threads"> | null = await ctx.runQuery(internal.ai.chatData._resolveDraftThread, {
+                  userId,
+                  candidate: body.scope !== "compose" && typeof rawThreadId === "string" ? rawThreadId : undefined,
+                  contextThreadId: body.scope !== "compose" ? body.threadId : undefined,
+                });
                 await send({
                   type: "tool_result",
                   data: {
@@ -351,7 +348,7 @@ const streamChat = httpAction(async (ctx, req) => {
                         undefined,
                       subject: input.subject,
                       body: deSlopText(String(input.body ?? "")),
-                      threadId: aiThreadId || body.threadId,
+                      threadId: draftThreadId ?? undefined,
                       greetingUsed: input.greeting_used,
                       signoffUsed: input.signoff_used,
                       correctionsApplied: ctxResult.correctionsApplied,

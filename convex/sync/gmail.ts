@@ -1269,8 +1269,9 @@ export const _pushThreadTrashState = internalAction({
     accountId: v.id("mailAccounts"),
     providerThreadId: v.string(),
     isTrashed: v.boolean(),
+    isArchived: v.optional(v.boolean()),
   },
-  handler: async (ctx, { accountId, providerThreadId, isTrashed }) => {
+  handler: async (ctx, { accountId, providerThreadId, isTrashed, isArchived }) => {
     try {
       await withRefreshOn401(ctx, accountId, async (token) => {
         const verb = isTrashed ? "trash" : "untrash";
@@ -1285,6 +1286,24 @@ export const _pushThreadTrashState = internalAction({
           ) as Error & { status: number };
           err.status = res.status;
           throw err;
+        }
+        // Gmail untrash does not guarantee a return to INBOX. Restore its
+        // original folder explicitly, after untrash completes (not in a
+        // competing scheduled action).
+        if (!isTrashed && res.ok && isArchived !== undefined) {
+          const restored = await fetch(
+            `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(providerThreadId)}/modify`,
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+              body: JSON.stringify(isArchived ? { removeLabelIds: ["INBOX"] } : { addLabelIds: ["INBOX"] }),
+            },
+          );
+          if (!restored.ok && restored.status !== 404) {
+            const err = new Error(`Gmail restore folder failed (${restored.status})`) as Error & { status: number };
+            err.status = restored.status;
+            throw err;
+          }
         }
       });
     } catch (err) {

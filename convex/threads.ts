@@ -1132,6 +1132,12 @@ export const update = mutation({
       patch.folderStateLocalAt = Date.now();
     }
     if (rest.labels !== undefined) patch.labels = rest.labels;
+    // Snapshot before provider sync can change folder flags/labels after trash.
+    const previous = {
+      isTrashed: thread.isTrashed,
+      isArchived: thread.isArchived,
+      labels: thread.labels,
+    };
     await patchThread(ctx, threadId, patch);
     // Archiving or trashing resolves any open "Needs Response" signal on
     // this thread — the user has decided they don't owe a reply.
@@ -1163,6 +1169,7 @@ export const update = mutation({
         accountId: thread.accountId,
         providerThreadId: thread.providerThreadId.split("::")[0],
         isTrashed: rest.isTrashed,
+        isArchived: rest.isArchived ?? thread.isArchived,
       });
     }
     if (isRealGmailThread && rest.isArchived !== undefined && rest.isTrashed === undefined) {
@@ -1173,7 +1180,7 @@ export const update = mutation({
       });
     }
     const updated = await ctx.db.get(threadId);
-    return { data: updated };
+    return { data: updated, previous };
   },
 });
 

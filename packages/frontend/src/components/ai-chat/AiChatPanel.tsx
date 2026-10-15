@@ -20,6 +20,10 @@ import {
   ListTodo,
 } from 'lucide-react';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
+import { useConvex } from 'convex/react';
+import toast from 'react-hot-toast';
+import { api } from '../../../../../convex/_generated/api';
+import { resolveAiDraftTarget } from '../../lib/aiDraftTarget';
 import { useAiChat } from '../../hooks/useAiChat';
 import { useConversations } from '../../hooks/useConversations';
 import { useUiStore } from '../../stores/uiStore';
@@ -93,6 +97,8 @@ function renderMarkdown(text: string): string {
 }
 
 export function AiChatPanel() {
+  const convex = useConvex();
+  const [openingDraft, setOpeningDraft] = useState(false);
   const { messages, isLoading, sendMessage, clearChat } = useAiChat();
   const { conversations, loadChat, refresh: refreshConversations } = useConversations();
   const { selectedThreadId, setSelectedThread, setPendingDraft, setHighlightText } = useUiStore();
@@ -211,28 +217,39 @@ export function AiChatPanel() {
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
-  const handleCreateDraft = (draft: DraftData) => {
-    const htmlBody = normalizeDraftHtml(draft.body);
-    const plainBody = stripHtml(htmlBody);
-    setPendingDraft({
-      body: plainBody,
-      bodyHtml: htmlBody,
-      to: draft.to,
-      subject: draft.subject,
-      threadId: draft.threadId,
-      aiOriginal: { body: plainBody },
-    });
-    if (draft.threadId) {
-      // Reply on an existing thread → open that thread; EmailViewer's
-      // pendingDraft effect picks it up and opens reply mode. Re-anchor so
-      // this chat-driven navigation doesn't count as "moved on".
-      useAiChatStore.getState().setAnchorThreadId(draft.threadId);
-      setSelectedThread(draft.threadId);
-    } else {
-      // Brand-new email → open a fresh compose window. setComposingNew
-      // clears selectedThreadId so the open thread (e.g. RBC) doesn't
-      // capture the draft as a reply-all.
-      useUiStore.getState().setComposingNew(true);
+  const handleCreateDraft = async (draft: DraftData) => {
+    if (openingDraft) return;
+    setOpeningDraft(true);
+    try {
+      const threadId = await resolveAiDraftTarget(draft.threadId, selectedThreadId, (id) =>
+        convex.query(api.threads.get, { threadId: id }),
+      );
+      const htmlBody = normalizeDraftHtml(draft.body);
+      const plainBody = stripHtml(htmlBody);
+      setPendingDraft({
+        body: plainBody,
+        bodyHtml: htmlBody,
+        to: draft.to,
+        subject: draft.subject,
+        threadId,
+        aiOriginal: { body: plainBody },
+      });
+      if (threadId) {
+        // Reply on an existing thread → open that thread; EmailViewer's
+        // pendingDraft effect picks it up and opens reply mode. Re-anchor so
+        // this chat-driven navigation doesn't count as "moved on".
+        useAiChatStore.getState().setAnchorThreadId(threadId);
+        setSelectedThread(threadId);
+      } else {
+        // Brand-new email → open a fresh compose window. setComposingNew
+        // clears selectedThreadId so the open thread (e.g. RBC) doesn't
+        // capture the draft as a reply-all.
+        useUiStore.getState().setComposingNew(true);
+      }
+    } catch {
+      toast.error('Could not open the draft. Your text is still in this conversation; please try again.');
+    } finally {
+      setOpeningDraft(false);
     }
   };
 
@@ -352,9 +369,10 @@ export function AiChatPanel() {
           <div className="border-t border-border/40 px-3 py-2">
             <button
               onClick={() => handleCreateDraft(msg.draft!)}
+              disabled={openingDraft}
               className="w-full rounded-lg bg-primary py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-primary-hover"
             >
-              Create Draft
+              {openingDraft ? 'Opening draft…' : 'Create Draft'}
             </button>
             {msg.draft.correctionsApplied != null && msg.draft.correctionsApplied > 0 && (
               <p className="mt-1.5 text-center text-[10px] text-text-tertiary">

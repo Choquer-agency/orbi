@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useQuery, useMutation, useConvexAuth } from 'convex/react';
+import { useQuery, useQueries, useMutation, useConvexAuth } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
 
@@ -18,23 +18,32 @@ function shapeContact(c: any) {
  * contact/person names can be stale or mis-merged for brand/newsletter senders
  * that reuse shared ESP infrastructure.
  */
-export function useContactNameResolver() {
+export function useContactNameResolver(addresses: (string | undefined | null)[]) {
   const { isAuthenticated } = useConvexAuth();
-  // Backend returns an array of { email, name } pairs (avoids Convex's per-object
-  // 1024-field limit for large address books). Build a lookup Map locally.
-  const entries = useQuery(api.contacts.nameMap, isAuthenticated ? {} : 'skip');
-  const lookup = useMemo(() => {
-    const m = new Map<string, { name: string; manual?: boolean }>();
-    for (const e of entries ?? []) {
-      m.set(e.email, { name: e.name, manual: (e as any).manual });
-    }
-    return m;
-  }, [entries]);
+  const emailKey = JSON.stringify([...new Set(addresses
+    .filter((email): email is string => !!email)
+    .map((email) => email.toLowerCase().trim())
+    .filter(Boolean))].sort());
+  // Convex's subscription hook updates state during render when this object
+  // changes. Memoize by address contents: callers create fresh arrays each
+  // render, and using those arrays as dependencies would recreate the loop.
+  const queries = useMemo(() => {
+    const emails: string[] = isAuthenticated ? JSON.parse(emailKey) : [];
+    return Object.fromEntries(emails.map((email) =>
+      [email, { query: api.contacts.nameForEmail, args: { email } }],
+    ));
+  }, [emailKey, isAuthenticated]);
+  // Errors are returned as values by useQueries: optional name enrichment
+  // cannot crash the inbox while auth refreshes or the connection recovers.
+  const names = useQueries(queries);
 
   const resolveName = useCallback(
     (fromAddress: string | undefined | null, fromName: string | undefined | null): string => {
       if (!fromAddress) return fromName || 'Unknown';
-      const entry = lookup.get(fromAddress.toLowerCase());
+      const result = names[fromAddress.toLowerCase().trim()];
+      const entry = result && !(result instanceof Error)
+        ? result as { name: string; manual: boolean }
+        : null;
       // Precedence (2026-08-29, after "NASCAR" showed on a Flic email):
       // 1. A name the user typed themselves beats everything.
       // 2. The sender's own header name beats AUTO-learned names — even when
@@ -63,7 +72,7 @@ export function useContactNameResolver() {
       }
       return fromAddress;
     },
-    [lookup],
+    [names],
   );
 
   return resolveName;

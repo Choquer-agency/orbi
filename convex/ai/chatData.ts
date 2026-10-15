@@ -24,6 +24,26 @@ import { canAccessThread } from "../lib/threadAccessCheck";
 import { BASE_SYSTEM_PROMPT } from "./chat";
 import type { Id } from "../_generated/dataModel";
 
+/** Model-generated identifiers are suggestions, not trusted database IDs. */
+export const _resolveDraftThread = internalQuery({
+  args: {
+    userId: v.id("users"),
+    candidate: v.optional(v.string()),
+    contextThreadId: v.optional(v.string()),
+  },
+  returns: v.union(v.id("threads"), v.null()),
+  handler: async (ctx, { userId, candidate, contextThreadId }) => {
+    for (const raw of [...new Set([candidate, contextThreadId])]) {
+      if (!raw) continue;
+      const id = ctx.db.normalizeId("threads", raw);
+      if (!id) continue;
+      const thread = await ctx.db.get(id);
+      if (thread && await canAccessThread(ctx, userId, thread)) return id;
+    }
+    return null;
+  },
+});
+
 // ── Side-effect / context shapes ────────────────────────────────────────────
 
 interface SearchResult {

@@ -1720,8 +1720,10 @@ export function EmailViewer({ onBack }: EmailViewerProps) {
   const { user } = useAuthStore();
   const authToken = useAuthToken();
   const { data: accountsData } = useAccounts();
-  const resolveName = useContactNameResolver();
   const { data, isLoading, isPlaceholderData, isError, error } = useThread(selectedThreadId);
+  const resolveName = useContactNameResolver(
+    data?.data?.emails?.map((email: { fromAddress?: string }) => email.fromAddress) ?? [],
+  );
   // Treat stale (previous thread) data as loading — avoids flashing wrong content
   const isStale = isPlaceholderData && data?.data?.id !== selectedThreadId;
   const effectiveLoading = isLoading || isStale;
@@ -2037,12 +2039,13 @@ export function EmailViewer({ onBack }: EmailViewerProps) {
   useEffect(() => {
     if (teamViewUserId) return;
     if (!selectedThreadId || !data?.data) return;
+    if (data.data.id !== selectedThreadId) return;
     const thread = data.data;
     if (!thread.isRead) {
       updateThread.mutate({ id: selectedThreadId, isRead: true });
     }
     markThreadNotificationsRead(selectedThreadId).catch(console.error);
-  }, [selectedThreadId, data?.data?.isRead, markThreadNotificationsRead, teamViewUserId]);
+  }, [selectedThreadId, data?.data?.id, data?.data?.isRead, markThreadNotificationsRead, teamViewUserId]);
 
   // Open reply/forward from context menu
   useEffect(() => {

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { useUiStore } from '../stores/uiStore';
 import { useUndoStore } from '../stores/undoStore';
-import type { Id } from '../../../../convex/_generated/dataModel';
 import { useUpdateThread } from './useThreads';
 import { getVisibleThreadNavigationRows } from '../lib/threadNavigationState';
 
@@ -37,24 +36,13 @@ export function useKeyboardShortcuts() {
       // undo) owns the shortcut there.
       if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
         if (isEditable) return;
-        const entry = useUndoStore.getState().pop();
-        if (!entry) {
-          toast('Nothing to undo', { id: 'undo-toast' });
-          return;
-        }
         e.preventDefault();
-        for (const t of entry.threads) {
-          const inverse: { isTrashed?: boolean; isArchived?: boolean } = {};
-          if (t.patch.isTrashed !== undefined) inverse.isTrashed = !t.patch.isTrashed;
-          if (t.patch.isArchived !== undefined) inverse.isArchived = !t.patch.isArchived;
-          updateThread.mutate({ id: t.id as Id<'threads'>, ...inverse, isUndo: true });
-        }
-        const n = entry.threads.length;
-        const what = n === 1 ? 'conversation' : `${n} conversations`;
-        toast.success(
-          entry.action === 'trash' ? `Restored ${what} from Trash` : `Unarchived ${what}`,
-          { id: 'undo-toast' },
-        );
+        if (useUndoStore.getState().undoing) return;
+        void useUndoStore.getState().undo().then((entry) => {
+          if (!entry) { toast('Nothing to undo', { id: 'undo-toast' }); return; }
+          const what = entry.threads.length === 1 ? 'conversation' : `${entry.threads.length} conversations`;
+          toast.success(entry.action === 'trash' ? `Restored ${what} from Trash` : `Unarchived ${what}`, { id: 'undo-toast' });
+        }).catch(() => toast.error('Could not undo. Please try again.', { id: 'undo-toast' }));
         return;
       }
 

@@ -35,8 +35,8 @@ function ThreadItemImpl({ thread, isSelected, isMultiSelected, onSelect, onShift
   const x = useMotionValue(0);
   const [scope, animate] = useAnimate();
 
-  const resolveName = useContactNameResolver();
   const latestEmail = thread.emails?.[0];
+  const resolveName = useContactNameResolver([latestEmail?.fromAddress]);
   const commentCount = thread._count?.comments ?? 0;
   // Pill on the thread card reflects either:
   //   - the AI classifier's "marketing" tag (our own signal), or

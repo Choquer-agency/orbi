@@ -10,6 +10,7 @@ import {
 import { reportMutationError } from '../lib/mutationErrors';
 import { useUiStore } from '../stores/uiStore';
 import { useUndoStore } from '../stores/undoStore';
+import type { UndoThreadPatch } from '../stores/undoStore';
 import {
   getCachedThreadSync,
   loadCachedThread,
@@ -100,6 +101,15 @@ export function useThreads(params: ThreadListParams = {}) {
   // loading. Prevents the visible "flash to cached → flash to live" shuffle
   // when the user changes filter/split/folder.
   const [stalePages, setStalePages] = useState<ThreadListResponse[] | null>(null);
+  useEffect(() => {
+    const restored = () => {
+      setPages([]);
+      setStalePages(null);
+      setPage(1);
+    };
+    window.addEventListener('orbi:threads-restored', restored);
+    return () => window.removeEventListener('orbi:threads-restored', restored);
+  }, []);
 
   const isSearchView = !!(params.search || params.from);
   const prevWasSearch = useRef(isSearchView);
@@ -474,20 +484,34 @@ export function useUpdateThread() {
       // Record destructive folder moves so ⌘Z can reverse them. Applying
       // `false` later walks back through the exact same mutation (provider
       // push + folder-action lock included), so Gmail un-trashes too.
-      if (!isUndo) {
-        if (rest.isTrashed === true) {
-          useUndoStore.getState().push({ id: id as string, patch: { isTrashed: true } }, 'trash');
-        } else if (rest.isArchived === true) {
-          useUndoStore.getState().push({ id: id as string, patch: { isArchived: true } }, 'archive');
-        }
-      }
       // Trash/archive removes the thread from the current view — if it was
       // the selected one, hop to the next visible thread BEFORE the list
       // reflows (covers toolbar, hover, swipe, context menu, keyboard, bulk).
       if (rest.isTrashed === true || rest.isArchived === true) {
         useUiStore.getState().advanceSelectionAfterRemoval(id as string);
       }
-      return await fn({ threadId: id as Id<'threads'>, ...rest });
+      const threadId = id as Id<'threads'>;
+      const request = fn({ threadId, ...rest });
+      let undoItem: UndoThreadPatch | undefined;
+      if (!isUndo && (rest.isTrashed === true || rest.isArchived === true)) {
+        undoItem = {
+          id: id as string,
+          patch: rest.isTrashed === true ? { isTrashed: true } : { isArchived: true },
+          restore: async () => {
+            const result = await request;
+            if (!result.previous) throw new Error('Server does not support restoring the original folder.');
+            await fn({ threadId, ...result.previous });
+            window.dispatchEvent(new Event('orbi:threads-restored'));
+          },
+        };
+        useUndoStore.getState().push(undoItem, rest.isTrashed === true ? 'trash' : 'archive');
+      }
+      try {
+        return await request;
+      } catch (error) {
+        if (undoItem) useUndoStore.getState().discard(undoItem);
+        throw error;
+      }
     } finally {
       setIsPending(false);
     }

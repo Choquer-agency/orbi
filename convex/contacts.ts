@@ -19,6 +19,7 @@
 
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireUser } from "./lib/auth";
@@ -279,22 +280,20 @@ export const autocomplete = query({
 });
 
 /**
- * Returns [lowercaseEmail, displayName] pairs for all the user's contacts that
- * have a name. Person displayName takes precedence when present. Returned as an
- * array (not an object) because Convex caps object field counts at 1024 and a
- * mailbox can easily exceed that.
+ * Compatibility lookup for existing clients: recent contacts only, to bound
+ * database reads. New clients use nameForEmail for exact sender lookups.
+ * Person displayName takes precedence. Preserve the array response format.
  */
-// Returns an *array* of [email, name] pairs rather than a plain object — once
-// the user has more than 1024 contacts, an object response hits Convex's
-// max-fields-per-object limit. The caller assembles its own Map.
 export const nameMap = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await requireUser(ctx);
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
     const contacts = await ctx.db
       .query("contacts")
-      .withIndex("by_user_email", (q) => q.eq("userId", userId))
-      .collect();
+      .withIndex("by_user_lastEmailed", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(512);
     const named = contacts.filter((c) => c.name);
 
     const personIds = [
@@ -303,7 +302,7 @@ export const nameMap = query({
     const persons = await Promise.all(personIds.map((id) => ctx.db.get(id)));
     const personMap = new Map<string, { name: string; manual: boolean }>();
     for (const p of persons) {
-      if (p) personMap.set(p._id, { name: p.displayName, manual: !!p.manuallyNamed });
+      if (p && p.userId === userId) personMap.set(p._id, { name: p.displayName, manual: !!p.manuallyNamed });
     }
 
     // manual=true when the user set the name by hand (person rename or contact
@@ -321,6 +320,26 @@ export const nameMap = query({
       }
     }
     return entries;
+  },
+});
+
+/** Bounded, indexed enrichment for a sender currently on screen. */
+export const nameForEmail = query({
+  args: { email: v.string() },
+  returns: v.union(v.object({ name: v.string(), manual: v.boolean() }), v.null()),
+  handler: async (ctx, { email }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const contact = await ctx.db.query("contacts")
+      .withIndex("by_user_email", (q) =>
+        q.eq("userId", userId).eq("email", email.toLowerCase().trim()),
+      ).first();
+    if (!contact) return null;
+    const person = contact.personId ? await ctx.db.get(contact.personId) : null;
+    if (person && person.userId === userId && person.displayName) {
+      return { name: person.displayName, manual: !!person.manuallyNamed || contact.isAutoLearned === false };
+    }
+    return contact.name ? { name: contact.name, manual: contact.isAutoLearned === false } : null;
   },
 });
 

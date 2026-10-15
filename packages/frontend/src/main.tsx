@@ -7,6 +7,11 @@ import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { isNative } from './lib/platform'
 import { initCapacitorListeners } from './lib/capacitorInit'
+import { recoverStaleBuild } from './lib/buildRecovery'
+
+window.addEventListener('vite:preloadError', (event) => {
+  void recoverStaleBuild((event as Event & { payload: unknown }).payload)
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
