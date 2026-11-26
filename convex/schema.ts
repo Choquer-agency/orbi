@@ -114,6 +114,13 @@ const delegatedEmailStatus = v.union(
 const devicePlatform = v.union(v.literal("IOS"), v.literal("ANDROID"));
 
 export default defineSchema({
+  incomingWebhookConfig: defineTable({inbox:v.string(),enabled:v.boolean(),enabledAt:v.number()}).index("by_inbox",["inbox"]),
+  incomingWebhookDeliveries: defineTable({
+    inbox:v.string(),messageId:v.string(),payload:v.object({inbox:v.string(),messageId:v.string(),threadId:v.string(),from:v.string(),to:v.string(),subject:v.string(),snippet:v.string(),receivedAt:v.string()}),
+    status:v.union(v.literal("queued"),v.literal("attempting"),v.literal("delivered"),v.literal("failed")),
+    queuedAt:v.number(),attemptedAt:v.optional(v.number()),finishedAt:v.optional(v.number()),httpStatus:v.optional(v.number()),failure:v.optional(v.string()),
+  }).index("by_message",["inbox","messageId"]).index("by_status",["status"]),
+
   // ───────────────────────────────────────────────────────────────────────────
   // Auth — extend Convex Auth's users table with app-specific columns.
   // (authTables.users already provides id, email, name, image, etc.)

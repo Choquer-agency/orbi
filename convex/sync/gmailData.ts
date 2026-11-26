@@ -1,3 +1,4 @@
+import { enqueueIncomingWebhook } from "../lib/incomingWebhook";
 import { scheduleClientRefresh } from "../lib/clientQueue";
 // ─────────────────────────────────────────────────────────────────────────────
 // gmailData.ts — V8-runtime data layer for Gmail sync.
@@ -529,6 +530,8 @@ export const _upsertEmail = internalMutation({
         });
       }
     }
+    const insertedEmail = await ctx.db.get(emailId);
+    if (insertedEmail) await enqueueIncomingWebhook(ctx, insertedEmail, args.bodyText, args.bodyHtml);
     await scheduleClientRefresh(ctx, args.threadId);
     return { emailId, isNew: true };
   },

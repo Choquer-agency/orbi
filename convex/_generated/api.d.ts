@@ -56,6 +56,8 @@ import type * as followUps from "../followUps.js";
 import type * as handoffs from "../handoffs.js";
 import type * as http from "../http.js";
 import type * as inboxSplits from "../inboxSplits.js";
+import type * as incomingWebhook from "../incomingWebhook.js";
+import type * as lib_incomingWebhook from "../lib/incomingWebhook.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_clientQueue from "../lib/clientQueue.js";
 import type * as lib_emailPreprocess from "../lib/emailPreprocess.js";
@@ -176,6 +178,8 @@ declare const fullApi: ApiFromModules<{
   handoffs: typeof handoffs;
   http: typeof http;
   inboxSplits: typeof inboxSplits;
+  incomingWebhook: typeof incomingWebhook;
+  "lib/incomingWebhook": typeof lib_incomingWebhook;
   "lib/auth": typeof lib_auth;
   "lib/clientQueue": typeof lib_clientQueue;
   "lib/emailPreprocess": typeof lib_emailPreprocess;
